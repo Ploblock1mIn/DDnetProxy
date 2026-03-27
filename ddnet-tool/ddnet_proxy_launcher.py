@@ -1,32 +1,16 @@
-"""
-DDnet Proxy Launcher
-====================
-Запускает несколько экземпляров DDnet-клиента через разные Shadowsocks-прокси.
-Каждый прокси используется для 4 подключений к одному DDnet-серверу.
+"""Окно запуска DDNet и Shadowsocks для Windows."""
 
-Требования (Windows 11):
-  - Python 3.10+      https://python.org/downloads/
-  - sslocal.exe       из shadowsocks-rust (Windows .zip): 
-                      https://github.com/shadowsocks/shadowsocks-rust/releases
-  - DDNet.exe         официальный клиент DDnet: https://ddnet.org/downloads/
-"""
-
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, scrolledtext
-import subprocess
-import threading
-import time
 import json
 import os
-import sys
 import socket
-import signal
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 SETTINGS_FILE = "ddnet_proxy_settings.json"
-
-# ─────────────────────────────────────────────────────────────────
-#  Вспомогательные функции
-# ─────────────────────────────────────────────────────────────────
 
 def find_free_port(start=10800):
     """Ищет свободный TCP-порт начиная с start."""
@@ -48,21 +32,21 @@ def load_settings():
 
 
 def save_settings(data):
+    profiles = [
+        {key: row[key] for key in ("server", "port", "method")}
+        for row in data["proxies"]
+    ]
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+        json.dump({**data, "proxies": profiles}, f, ensure_ascii=False, indent=2)
 
-
-# ─────────────────────────────────────────────────────────────────
-#  Логика запуска
-# ─────────────────────────────────────────────────────────────────
 
 class ProxySession:
-    """Один Shadowsocks-прокси + N экземпляров DDnet."""
+    """Один Shadowsocks-прокси + N экземпляров DDNet."""
 
     def __init__(self, proxy_cfg, local_port, ddnet_server, ddnet_port,
                  nicknames, ddnet_exe, ss_exe, log_func):
         self.proxy_cfg = proxy_cfg      # dict: server, port, password, method
-        self.local_port = local_port    # локальный SOCKS5-порт ss-local
+        self.local_port = local_port    # локальный SOCKS5-порт sslocal
         self.ddnet_server = ddnet_server
         self.ddnet_port = ddnet_port
         self.nicknames = nicknames      # список никнеймов (до 4)
@@ -73,15 +57,13 @@ class ProxySession:
         self.ddnet_procs = []
 
     def start(self):
-        """Запускает ss-local, затем DDnet-клиентов."""
+        """Запускает sslocal, затем DDNet-клиентов."""
         self._start_ss()
-        time.sleep(1.5)  # ждём пока ss-local поднимется
+        time.sleep(1.5)  # ждём пока sslocal поднимется
         self._start_ddnet_clients()
 
     def _start_ss(self):
         cfg = self.proxy_cfg
-        # shadowsocks-rust (sslocal.exe) использует формат:
-        #   sslocal -s IP:PORT -k ПАРОЛЬ -m МЕТОД -b 127.0.0.1:ЛОКАЛЬНЫЙ_ПОРТ
         cmd = [
             self.ss_exe,
             "-s", f"{cfg['server']}:{cfg['port']}",
@@ -100,22 +82,16 @@ class ProxySession:
 
     def _start_ddnet_clients(self):
         for i, nick in enumerate(self.nicknames):
-            # DDnet поддерживает переменные окружения для SOCKS5:
-            # cl_net_socks5 и cl_net_socks5_address
             env = os.environ.copy()
-            env["SDL_VIDEODRIVER"] = "windows"  # на всякий случай
+            env["SDL_VIDEODRIVER"] = "windows"
 
-            # Конфиг передаём через аргументы командной строки DDnet
-            # +connect <host>:<port>  — подключиться к серверу
-            # +name <nick>            — никнейм
-            # +socks5 host:port       — SOCKS5-прокси (поддерживается в DDnet)
             cmd = [
                 self.ddnet_exe,
                 "+name", nick,
                 "+socks5", f"127.0.0.1:{self.local_port}",
                 "+connect", f"{self.ddnet_server}:{self.ddnet_port}",
             ]
-            self.log(f"[DDnet] Запуск клиента #{i+1} nick={nick} "
+            self.log(f"[DDNet] Запуск клиента #{i+1} nick={nick} "
                      f"через прокси 127.0.0.1:{self.local_port}")
             proc = subprocess.Popen(
                 cmd,
@@ -141,14 +117,10 @@ class ProxySession:
         self.log(f"[Стоп] Прокси {self.proxy_cfg['server']}:{self.proxy_cfg['port']} остановлен.")
 
 
-# ─────────────────────────────────────────────────────────────────
-#  GUI
-# ─────────────────────────────────────────────────────────────────
-
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("DDnet Proxy Launcher")
+        self.title("DDNet Proxy Launcher")
         self.resizable(True, True)
         self.geometry("820x700")
         self.configure(bg="#1e1e2e")
@@ -174,37 +146,33 @@ class App(tk.Tk):
 
         self._build_ui(settings)
 
-    # ── Построение интерфейса ──────────────────────────────────────
 
     def _build_ui(self, settings):
         pad = {"padx": 8, "pady": 4}
 
-        # Заголовок
-        tk.Label(self, text="DDnet Proxy Launcher",
+        tk.Label(self, text="DDNet Proxy Launcher",
                  font=("Segoe UI", 16, "bold"),
-                 bg="#1e1e2e", fg="#89b4fa").pack(**pad, pady=(12, 4))
+                 bg="#1e1e2e", fg="#89b4fa").pack(padx=8, pady=(12, 4))
 
-        # ── Пути к exe ────────────────────────────────────────────
         exe_frame = ttk.Frame(self)
         exe_frame.pack(fill="x", **pad)
 
-        ttk.Label(exe_frame, text="Путь к DDnet.exe:").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(exe_frame, text="Путь к DDNet.exe:").grid(row=0, column=0, sticky="w", **pad)
         self.ddnet_path = tk.StringVar(value=settings.get("ddnet_exe", ""))
         ttk.Entry(exe_frame, textvariable=self.ddnet_path, width=55).grid(row=0, column=1, **pad)
         ttk.Button(exe_frame, text="Обзор…",
                    command=lambda: self._browse(self.ddnet_path, "DDNet.exe")).grid(row=0, column=2, **pad)
 
-        ttk.Label(exe_frame, text="Путь к ss-local.exe:").grid(row=1, column=0, sticky="w", **pad)
-        self.ss_path = tk.StringVar(value=settings.get("ss_exe", "ss-local.exe"))
+        ttk.Label(exe_frame, text="Путь к sslocal.exe:").grid(row=1, column=0, sticky="w", **pad)
+        self.ss_path = tk.StringVar(value=settings.get("ss_exe", "sslocal.exe"))
         ttk.Entry(exe_frame, textvariable=self.ss_path, width=55).grid(row=1, column=1, **pad)
         ttk.Button(exe_frame, text="Обзор…",
-                   command=lambda: self._browse(self.ss_path, "ss-local.exe")).grid(row=1, column=2, **pad)
+                   command=lambda: self._browse(self.ss_path, "sslocal.exe")).grid(row=1, column=2, **pad)
 
-        # ── DDnet-сервер ──────────────────────────────────────────
         srv_frame = ttk.Frame(self)
         srv_frame.pack(fill="x", **pad)
 
-        ttk.Label(srv_frame, text="DDnet-сервер (IP):").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(srv_frame, text="DDNet-сервер (IP):").grid(row=0, column=0, sticky="w", **pad)
         self.ddnet_server = tk.StringVar(value=settings.get("ddnet_server", ""))
         ttk.Entry(srv_frame, textvariable=self.ddnet_server, width=35).grid(row=0, column=1, **pad)
 
@@ -217,7 +185,6 @@ class App(tk.Tk):
         ttk.Entry(srv_frame, textvariable=self.nicknames_var, width=50).grid(
             row=1, column=1, columnspan=3, sticky="ew", **pad)
 
-        # ── Прокси ───────────────────────────────────────────────
         tk.Label(self, text="Shadowsocks-прокси:",
                  font=("Segoe UI", 11, "bold"),
                  bg="#1e1e2e", fg="#a6e3a1").pack(anchor="w", padx=8, pady=(8, 0))
@@ -244,7 +211,6 @@ class App(tk.Tk):
             lambda e: self.proxy_canvas.configure(
                 scrollregion=self.proxy_canvas.bbox("all")))
 
-        # Восстановить сохранённые прокси
         for p in settings.get("proxies", []):
             self._add_proxy_row(p)
         if not self.proxy_rows:
@@ -255,16 +221,15 @@ class App(tk.Tk):
         ttk.Button(btn_row, text="+ Добавить прокси",
                    command=self._add_proxy_row).pack(side="left", padx=4)
 
-        # ── Кнопки старт/стоп ────────────────────────────────────
         ctrl = ttk.Frame(self)
         ctrl.pack(fill="x", padx=8, pady=6)
 
-        self.start_btn = ttk.Button(ctrl, text="▶  Запустить всё",
+        self.start_btn = ttk.Button(ctrl, text="Запустить всё",
                                     style="Accent.TButton",
                                     command=self._on_start)
         self.start_btn.pack(side="left", padx=4)
 
-        self.stop_btn = ttk.Button(ctrl, text="■  Остановить всё",
+        self.stop_btn = ttk.Button(ctrl, text="Остановить всё",
                                    style="Stop.TButton",
                                    command=self._on_stop, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
@@ -272,7 +237,6 @@ class App(tk.Tk):
         ttk.Button(ctrl, text="Сохранить настройки",
                    command=self._save).pack(side="right", padx=4)
 
-        # ── Лог ──────────────────────────────────────────────────
         tk.Label(self, text="Лог:", bg="#1e1e2e", fg="#a6e3a1",
                  font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=8)
 
@@ -281,15 +245,13 @@ class App(tk.Tk):
             font=("Consolas", 9), state="disabled", wrap="word")
         self.log_box.pack(fill="both", expand=True, padx=8, pady=(2, 8))
 
-    # ── Строка прокси ─────────────────────────────────────────────
 
     def _add_proxy_row(self, data=None):
         data = data or {}
-        row_idx = len(self.proxy_rows)
         row = {}
 
         f = ttk.Frame(self.proxy_inner)
-        f.grid(row=row_idx, column=0, sticky="w", pady=1)
+        f.pack(anchor="w", pady=1)
 
         for key, default, width in [
             ("server", "", 18),
@@ -310,7 +272,6 @@ class App(tk.Tk):
         ttk.Button(f, text="✕", width=3, command=remove).pack(side="left", padx=2)
         self.proxy_rows.append(row)
 
-    # ── Обзор файла ───────────────────────────────────────────────
 
     def _browse(self, var: tk.StringVar, title):
         path = filedialog.askopenfilename(
@@ -320,7 +281,6 @@ class App(tk.Tk):
         if path:
             var.set(path)
 
-    # ── Логирование ───────────────────────────────────────────────
 
     def _log(self, msg):
         def _append():
@@ -330,12 +290,9 @@ class App(tk.Tk):
             self.log_box.configure(state="disabled")
         self.after(0, _append)
 
-    # ── Сохранение ───────────────────────────────────────────────
 
     def _save(self):
-        proxies = []
-        for row in self.proxy_rows:
-            proxies.append({k: v.get() for k, v in row.items()})
+        proxies = [{key: var.get() for key, var in row.items()} for row in self.proxy_rows]
         save_settings({
             "ddnet_exe": self.ddnet_path.get(),
             "ss_exe": self.ss_path.get(),
@@ -344,20 +301,18 @@ class App(tk.Tk):
             "nicknames": self.nicknames_var.get(),
             "proxies": proxies,
         })
-        self._log("[Настройки сохранены]")
+        self._log("Настройки сохранены без паролей.")
 
-    # ── Старт ────────────────────────────────────────────────────
 
     def _on_start(self):
-        # Валидация
         if not self.ddnet_path.get() or not os.path.isfile(self.ddnet_path.get()):
-            messagebox.showerror("Ошибка", "Укажи правильный путь к DDNet.exe")
+            messagebox.showerror("Ошибка", "Не найден DDNet.exe. Проверь путь к файлу.")
             return
         if not self.ss_path.get():
-            messagebox.showerror("Ошибка", "Укажи путь к ss-local.exe")
+            messagebox.showerror("Ошибка", "Укажи путь к sslocal.exe")
             return
         if not self.ddnet_server.get():
-            messagebox.showerror("Ошибка", "Укажи IP DDnet-сервера")
+            messagebox.showerror("Ошибка", "Укажи IP DDNet-сервера")
             return
         if not self.proxy_rows:
             messagebox.showerror("Ошибка", "Добавь хотя бы один прокси")
@@ -371,8 +326,7 @@ class App(tk.Tk):
         self.running = True
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        self._log("═" * 50)
-        self._log(f"Запуск: {len(self.proxy_rows)} прокси × 4 клиента DDnet")
+        self._log(f"Запуск: {len(self.proxy_rows)} прокси × 4 клиента DDNet")
 
         def worker():
             used_port = find_free_port(10800)
@@ -401,11 +355,10 @@ class App(tk.Tk):
                 except Exception as e:
                     self._log(f"[Ошибка] Прокси #{i+1}: {e}")
 
-            self._log("Все сессии запущены. Нажми «Остановить всё» чтобы закрыть.")
+            self._log(f"Запуск завершён. Открыто сессий: {len(self.sessions)}.")
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # ── Стоп ──────────────────────────────────────────────────────
 
     def _on_stop(self):
         self.running = False
@@ -421,8 +374,6 @@ class App(tk.Tk):
         self._on_stop()
         self.destroy()
 
-
-# ─────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     app = App()
