@@ -5,9 +5,10 @@ DDnet Proxy Launcher
 Каждый прокси используется для 4 подключений к одному DDnet-серверу.
 
 Требования (Windows 11):
-  - Python 3.10+      https://python.org
-  - ss-local.exe      из Shadowsocks-libev или sing-box (лежит рядом со скриптом)
-  - DDNet.exe         официальный клиент DDnet (путь указывается в интерфейсе)
+  - Python 3.10+      https://python.org/downloads/
+  - sslocal.exe       из shadowsocks-rust (Windows .zip): 
+                      https://github.com/shadowsocks/shadowsocks-rust/releases
+  - DDNet.exe         официальный клиент DDnet: https://ddnet.org/downloads/
 """
 
 import tkinter as tk
@@ -79,14 +80,14 @@ class ProxySession:
 
     def _start_ss(self):
         cfg = self.proxy_cfg
+        # shadowsocks-rust (sslocal.exe) использует формат:
+        #   sslocal -s IP:PORT -k ПАРОЛЬ -m МЕТОД -b 127.0.0.1:ЛОКАЛЬНЫЙ_ПОРТ
         cmd = [
             self.ss_exe,
-            "-s", cfg["server"],
-            "-p", str(cfg["port"]),
+            "-s", f"{cfg['server']}:{cfg['port']}",
             "-k", cfg["password"],
             "-m", cfg["method"],
-            "-l", str(self.local_port),
-            "--local-addr", "127.0.0.1",
+            "-b", f"127.0.0.1:{self.local_port}",
         ]
         self.log(f"[SS] Запуск прокси: {cfg['server']}:{cfg['port']} "
                  f"→ 127.0.0.1:{self.local_port}")
